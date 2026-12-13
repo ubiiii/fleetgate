@@ -1,0 +1,24 @@
+# Build output
+/bin/
+/dist/
+*.test
+*.out
+coverage.*
+
+# Key material and local state: never commit
+*.pem
+*.key
+*.p12
+/data/
+/demo-data/
+.fleetgate/
+.env
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+*.tfvars
+!*.tfvars.example
