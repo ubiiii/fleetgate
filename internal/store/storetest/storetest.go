@@ -83,6 +83,11 @@ func testTenantIsolation(t *testing.T, f Factory) {
 	fx := setup(t, f)
 	s, ctx := fx.s, fx.ctx
 
+	tenants, err := s.ListTenants(ctx)
+	if err != nil || len(tenants) != 2 {
+		t.Fatalf("ListTenants = %d, %v", len(tenants), err)
+	}
+
 	// Correct tenant works.
 	if _, err := s.GetDevice(ctx, fx.tenantA, fx.deviceA); err != nil {
 		t.Fatalf("own device: %v", err)

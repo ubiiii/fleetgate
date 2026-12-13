@@ -174,6 +174,8 @@ type Checkpoint struct {
 type Store interface {
 	CreateTenant(ctx context.Context, t Tenant) error
 	GetTenant(ctx context.Context, id string) (Tenant, error)
+	// ListTenants is used only by platform-level jobs (audit checkpointing).
+	ListTenants(ctx context.Context) ([]Tenant, error)
 
 	CreateEnrollmentToken(ctx context.Context, t EnrollmentToken) error
 	// ConsumeEnrollmentToken atomically marks an unused, unexpired token as

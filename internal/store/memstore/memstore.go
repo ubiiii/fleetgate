@@ -93,6 +93,17 @@ func (s *Store) GetTenant(_ context.Context, id string) (store.Tenant, error) {
 	return t, nil
 }
 
+func (s *Store) ListTenants(_ context.Context) ([]store.Tenant, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]store.Tenant, 0, len(s.tenants))
+	for _, t := range s.tenants {
+		out = append(out, t)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
 // --- enrollment tokens ---
 
 func (s *Store) CreateEnrollmentToken(_ context.Context, t store.EnrollmentToken) error {
