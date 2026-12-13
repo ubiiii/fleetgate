@@ -1,0 +1,132 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Least privilege for GITHUB_TOKEN: this workflow only reads the repo.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  STATICCHECK_VERSION: v0.8.2
+  GOVULNCHECK_VERSION: v1.11.0
+
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable  # lint tools need newer Go than the go.mod minimum
+          check-latest: true
+
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+
+      - name: go mod verify / tidy
+        run: |
+          go mod verify
+          go mod tidy -diff
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: staticcheck
+        run: go run "honnef.co/go/tools/cmd/staticcheck@${STATICCHECK_VERSION}" ./...
+
+      - name: govulncheck
+        run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...
+
+      - name: test (race, in-memory store; Postgres tests skip here)
+        run: go test -race -count=1 ./...
+
+      - name: end-to-end demo (loopback only)
+        run: ./scripts/demo.sh
+
+  postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: fleetgate
+          POSTGRES_PASSWORD: fleetgate-ci-only
+          POSTGRES_DB: fleetgate
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fleetgate"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      FLEETGATE_TEST_PG_DSN: postgres://fleetgate:fleetgate-ci-only@localhost:5432/fleetgate?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          check-latest: true
+
+      - name: store conformance suite against Postgres
+        run: go test -race -count=1 -v ./internal/store/pgstore/
+
+  terraform:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: deploy/terraform
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive -diff
+
+      # -backend=false: no state, no credentials. This job never plans or
+      # applies against a real account.
+      - name: terraform validate
+        run: |
+          terraform init -backend=false -input=false -lockfile=readonly
+          terraform validate
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Build only. Nothing is pushed anywhere.
+      - name: docker build
+        run: docker build --pull -t fleetgate:ci .
+
+      - name: smoke test image
+        run: |
+          # No arguments: prints usage and exits non-zero.
+          docker run --rm --read-only --entrypoint /fleetd fleetgate:ci 2>&1 | tee out.txt || true
+          grep -q "fleetd serve" out.txt
+          test "$(docker inspect -f '{{.Config.User}}' fleetgate:ci)" = "65532:65532"
