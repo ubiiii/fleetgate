@@ -104,7 +104,8 @@ for _ in $(seq 30); do
   [ "$ST" != active ] && break; sleep 1
 done
 FLEETCTL_TOKEN=$ALICE fleetctl rollout get -tenant "$ACME" -id "$RO2" | grep -E '"status"|"status_reason"|"stage_percent"|"failed"' | sed 's/^ */    /'
-note "firmware on Acme devices now:"
+sleep 2 # inventory comes from heartbeats, which fleetd batches every second
+note "firmware on Acme devices now (canaries rolled back to 1.1.0; others never offered 2.0.0):"
 FLEETCTL_TOKEN=$ALICE fleetctl device list -tenant "$ACME" | grep -o '"firmware_version": "[^"]*"' | sort | uniq -c | sed 's/^ */    /'
 
 step "Revocation: Acme revokes a device; its next request is refused"
