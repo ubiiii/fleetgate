@@ -1,0 +1,7 @@
+region                = "us-west-2"
+vpc_id                = "vpc-0123456789abcdef0"
+private_subnet_ids    = ["subnet-0aaa", "subnet-0bbb"]
+public_subnet_ids     = ["subnet-0ccc", "subnet-0ddd"]
+image                 = "123456789012.dkr.ecr.us-west-2.amazonaws.com/fleetd@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+admin_certificate_arn = "arn:aws:acm:us-west-2:123456789012:certificate/00000000-0000-0000-0000-000000000000"
+admin_allowed_cidrs   = ["203.0.113.0/24"]

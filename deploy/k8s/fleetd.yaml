@@ -1,0 +1,108 @@
+# Optional Kubernetes manifests (an alternative to the ECS Terraform module).
+# Secrets are expected to be synced from a secrets manager (e.g. External
+# Secrets Operator) into the "fleetd-secrets" Secret; they are not stored here.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: fleetgate
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fleetd
+  namespace: fleetgate
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: fleetd }
+  template:
+    metadata:
+      labels: { app: fleetd }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: fleetd
+          # Replace with your registry and pin by digest.
+          image: ghcr.io/ubiiii/fleetgate/fleetd@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          args: ["serve", "-admin-addr", ":8080", "-device-addr", ":8443", "-store", "postgres",
+                 "-data-dir", "/tmp/fleetd", "-device-hosts", "devices.example.com"]
+          ports:
+            - { name: admin, containerPort: 8080 }
+            - { name: device, containerPort: 8443 }
+          envFrom:
+            - secretRef: { name: fleetd-secrets } # FLEETGATE_CA_*, FLEETGATE_TOKEN_KEY, FLEETGATE_AUDIT_KEY, FLEETGATE_PG_DSN
+          readinessProbe:
+            httpGet: { path: /healthz, port: admin }
+          livenessProbe:
+            httpGet: { path: /healthz, port: admin }
+          resources:
+            requests: { cpu: 250m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+# Device traffic: L4 load balancer, TLS passthrough to fleetd (mTLS ends in
+# the pod, never at a proxy).
+apiVersion: v1
+kind: Service
+metadata:
+  name: fleetd-device
+  namespace: fleetgate
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Local
+  selector: { app: fleetd }
+  ports:
+    - { name: device, port: 443, targetPort: device }
+---
+# Operator API: cluster-internal; expose through your ingress with TLS and
+# SSO in front.
+apiVersion: v1
+kind: Service
+metadata:
+  name: fleetd-admin
+  namespace: fleetgate
+spec:
+  selector: { app: fleetd }
+  ports:
+    - { name: admin, port: 80, targetPort: admin }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: fleetd
+  namespace: fleetgate
+spec:
+  podSelector:
+    matchLabels: { app: fleetd }
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{ port: 8443 }] # devices, from anywhere
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: ingress-nginx }
+      ports: [{ port: 8080 }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: fleetd
+  namespace: fleetgate
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: fleetd }

@@ -1,0 +1,45 @@
+# Local stack: Postgres + fleetd. For development only - fleetd runs with
+# -dev, which generates key material inside the container on first start.
+#
+#   docker compose up --build
+#   docker compose exec fleetd /fleetd token -data-dir /data -sub ops -role operator
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: fleetgate
+      POSTGRES_PASSWORD: fleetgate-dev-only
+      POSTGRES_DB: fleetgate
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fleetgate"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  fleetd:
+    build: .
+    command:
+      - serve
+      - -dev
+      - -data-dir=/data
+      - -store=postgres
+      - -admin-addr=:8080
+      - -device-addr=:8443
+      - -device-hosts=localhost,127.0.0.1,fleetd
+    environment:
+      FLEETGATE_PG_DSN: postgres://fleetgate:fleetgate-dev-only@postgres:5432/fleetgate?sslmode=disable
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8443:8443"
+    volumes:
+      - fleetd-data:/data
+    read_only: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  fleetd-data:
