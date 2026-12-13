@@ -200,6 +200,21 @@ func (s *Store) RecordHeartbeat(_ context.Context, tenantID, deviceID, fw string
 	return nil
 }
 
+func (s *Store) RecordHeartbeats(_ context.Context, hbs []store.Heartbeat) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, hb := range hbs {
+		d, ok := s.device(hb.TenantID, hb.DeviceID)
+		if !ok {
+			continue
+		}
+		at := hb.At
+		d.FirmwareVersion, d.LastSeenAt = hb.FirmwareVersion, &at
+		s.devices[hb.DeviceID] = d
+	}
+	return nil
+}
+
 func (s *Store) RevokeDevice(_ context.Context, tenantID, deviceID string, at time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

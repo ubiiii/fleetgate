@@ -45,6 +45,10 @@ type Config struct {
 	MaxLongPoll time.Duration
 	// PresenceWindow: a device is "online" if it heartbeated this recently.
 	PresenceWindow time.Duration
+	// HeartbeatFlushInterval > 0 buffers heartbeats in memory and writes
+	// them to the store in batches (see RunHeartbeatFlusher). 0 writes
+	// each heartbeat through immediately.
+	HeartbeatFlushInterval time.Duration
 }
 
 // Server is fleetd.
@@ -58,6 +62,7 @@ type Server struct {
 	log    *slog.Logger
 	now    func() time.Time
 	notify *notifier
+	hb     *heartbeatBuffer
 }
 
 // New validates cfg and returns a Server.
@@ -69,7 +74,7 @@ func New(cfg Config) (*Server, error) {
 		cfg.Now = time.Now
 	}
 	if cfg.Logger == nil {
-		cfg.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+		cfg.Logger = discardLogger()
 	}
 	if cfg.DeviceCertTTL == 0 {
 		cfg.DeviceCertTTL = 24 * time.Hour
@@ -96,6 +101,7 @@ func New(cfg Config) (*Server, error) {
 		log:    cfg.Logger,
 		now:    cfg.Now,
 		notify: newNotifier(),
+		hb:     &heartbeatBuffer{pending: map[string]store.Heartbeat{}},
 	}, nil
 }
 
@@ -210,3 +216,5 @@ func sanitizeName(s string, max int) (string, error) {
 	}
 	return s, nil
 }
+
+func discardLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }

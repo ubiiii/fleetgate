@@ -245,7 +245,9 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	if err := s.st.RecordHeartbeat(ctx, id.TenantID, id.DeviceID, fw, s.now().UTC()); err != nil {
+	if s.cfg.HeartbeatFlushInterval > 0 {
+		s.hb.add(store.Heartbeat{TenantID: id.TenantID, DeviceID: id.DeviceID, FirmwareVersion: fw, At: s.now().UTC()})
+	} else if err := s.st.RecordHeartbeat(ctx, id.TenantID, id.DeviceID, fw, s.now().UTC()); err != nil {
 		s.storeError(w, r, err)
 		return
 	}

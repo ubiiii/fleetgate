@@ -119,6 +119,21 @@ func testTenantIsolation(t *testing.T, f Factory) {
 			t.Fatalf("ListDevices leaked device of tenant %s", d.TenantID)
 		}
 	}
+	// Batched heartbeats: applied for matching (tenant, device) pairs only.
+	hbAt := t0.Add(time.Hour)
+	if err := s.RecordHeartbeats(ctx, []store.Heartbeat{
+		{TenantID: fx.tenantA, DeviceID: fx.deviceA, FirmwareVersion: "1.1.0", At: hbAt},
+		{TenantID: fx.tenantA, DeviceID: fx.deviceB, FirmwareVersion: "6.6.6", At: hbAt}, // wrong tenant: skipped
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := s.GetDevice(ctx, fx.tenantA, fx.deviceA); d.FirmwareVersion != "1.1.0" || d.LastSeenAt == nil || !d.LastSeenAt.Equal(hbAt) {
+		t.Fatalf("batched heartbeat not applied: %+v", d)
+	}
+	if d, _ := s.GetDevice(ctx, fx.tenantB, fx.deviceB); d.FirmwareVersion != "1.0.0" || d.LastSeenAt != nil {
+		t.Fatalf("cross-tenant batched heartbeat applied: %+v", d)
+	}
+
 	// Tenant B's device was untouched by the cross-tenant revoke attempt.
 	d, _ := s.GetDevice(ctx, fx.tenantB, fx.deviceB)
 	if d.RevokedAt != nil {

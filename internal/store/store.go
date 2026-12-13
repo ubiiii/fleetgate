@@ -56,6 +56,14 @@ type Device struct {
 	RevokedAt       *time.Time `json:"revoked_at,omitempty"`
 }
 
+// Heartbeat is one buffered device heartbeat.
+type Heartbeat struct {
+	TenantID        string
+	DeviceID        string
+	FirmwareVersion string
+	At              time.Time
+}
+
 // Cert records a client certificate issued to a device. The device mTLS
 // listener only accepts certificates whose serial is recorded here and not
 // revoked.
@@ -187,6 +195,9 @@ type Store interface {
 	GetDevice(ctx context.Context, tenantID, deviceID string) (Device, error)
 	ListDevices(ctx context.Context, tenantID string) ([]Device, error)
 	RecordHeartbeat(ctx context.Context, tenantID, deviceID, firmwareVersion string, at time.Time) error
+	// RecordHeartbeats applies many heartbeats in one round trip. Unknown
+	// devices are skipped.
+	RecordHeartbeats(ctx context.Context, hbs []Heartbeat) error
 	// RevokeDevice marks the device and all of its certificates revoked.
 	RevokeDevice(ctx context.Context, tenantID, deviceID string, at time.Time) error
 

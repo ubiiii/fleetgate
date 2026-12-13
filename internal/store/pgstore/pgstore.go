@@ -237,6 +237,24 @@ func (s *Store) RecordHeartbeat(ctx context.Context, tenantID, deviceID, fw stri
 		WHERE tenant_id=$1 AND id=$2`, tenantID, deviceID, fw, at))
 }
 
+func (s *Store) RecordHeartbeats(ctx context.Context, hbs []store.Heartbeat) error {
+	if len(hbs) == 0 {
+		return nil
+	}
+	tenants := make([]string, len(hbs))
+	ids := make([]string, len(hbs))
+	fws := make([]string, len(hbs))
+	ats := make([]time.Time, len(hbs))
+	for i, hb := range hbs {
+		tenants[i], ids[i], fws[i], ats[i] = hb.TenantID, hb.DeviceID, hb.FirmwareVersion, hb.At
+	}
+	// One statement (one commit, one fsync) for the whole batch.
+	_, err := s.pool.Exec(ctx, `UPDATE devices d SET firmware_version = v.fw, last_seen_at = v.at
+		FROM unnest($1::text[], $2::text[], $3::text[], $4::timestamptz[]) AS v(tenant_id, id, fw, at)
+		WHERE d.tenant_id = v.tenant_id AND d.id = v.id`, tenants, ids, fws, ats)
+	return mapErr(err)
+}
+
 func (s *Store) RevokeDevice(ctx context.Context, tenantID, deviceID string, at time.Time) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
