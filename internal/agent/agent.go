@@ -83,6 +83,7 @@ type Agent struct {
 	key           crypto.Signer
 	cert          *tls.Certificate
 	leaf          *x509.Certificate
+	certIssuedAt  time.Time // local time the current cert was installed
 	tenantID      string
 	deviceID      string
 	firmware      string
@@ -238,7 +239,7 @@ func (a *Agent) installCert(key crypto.Signer, certPEM []byte) error {
 		return errors.New("agent: issued certificate does not match our key")
 	}
 	a.mu.Lock()
-	a.key, a.leaf = key, leaf
+	a.key, a.leaf, a.certIssuedAt = key, leaf, a.cfg.Now()
 	a.cert = &tls.Certificate{Certificate: [][]byte{leaf.Raw}, PrivateKey: key, Leaf: leaf}
 	a.mu.Unlock()
 	// Drop pooled connections so the next request handshakes with the new
@@ -252,13 +253,16 @@ func (a *Agent) installCert(key crypto.Signer, certPEM []byte) error {
 // expiry leaves time to retry if fleetd is briefly unreachable.
 func (a *Agent) RotationDue() bool {
 	a.mu.Lock()
-	leaf := a.leaf
+	leaf, issued := a.leaf, a.certIssuedAt
 	a.mu.Unlock()
 	if leaf == nil {
 		return false
 	}
-	life := leaf.NotAfter.Sub(leaf.NotBefore)
-	rotateAt := leaf.NotBefore.Add(time.Duration(float64(life) * a.cfg.RotateFraction))
+	// Measure from when we received the cert, not from NotBefore: the CA
+	// backdates NotBefore for clock skew, which would make short-lived
+	// certificates look older than they are.
+	life := leaf.NotAfter.Sub(issued)
+	rotateAt := issued.Add(time.Duration(float64(life) * a.cfg.RotateFraction))
 	return !a.cfg.Now().Before(rotateAt)
 }
 

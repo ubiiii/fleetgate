@@ -45,12 +45,12 @@ func TestRotationDue(t *testing.T) {
 	if err := a.installCert(key, identity.CertPEM(der)); err != nil {
 		t.Fatal(err)
 	}
-	// Lifetime is 24h + 5m (NotBefore is backdated 5m for clock skew), so
-	// the 2/3 point is 15h58m20s after issuance.
+	// 2/3 of the 24h lifetime is 16h after installation (NotBefore's
+	// clock-skew backdating is ignored).
 	for _, tc := range []struct {
 		after time.Duration
 		due   bool
-	}{{time.Hour, false}, {15*time.Hour + 58*time.Minute, false}, {16 * time.Hour, true}, {23 * time.Hour, true}} {
+	}{{time.Hour, false}, {16*time.Hour - time.Second, false}, {16 * time.Hour, true}, {23 * time.Hour, true}} {
 		now = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(tc.after)
 		if got := a.RotationDue(); got != tc.due {
 			t.Errorf("after %s: due=%v want %v", tc.after, got, tc.due)
